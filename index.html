@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#070b12">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <title>PaceRadar — Target Vehicle Speed</title>
+  <style>
+    :root {
+      --bg: #070b12;
+      --panel: #101826;
+      --panel2: #162133;
+      --border: rgba(148, 163, 184, 0.18);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      min-height: 100dvh;
+      overflow-x: hidden;
+    }
+    .wrap {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: max(10px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+    }
+    .dot {
+      width: 9px; height: 9px; border-radius: 50%;
+      background: var(--muted);
+      box-shadow: 0 0 8px currentColor;
+    }
+    .dot.live { background: var(--green); color: var(--green); }
+    .dot.warn { background: var(--amber); color: var(--amber); }
+    .controls-bar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    button.btn {
+      background: var(--panel2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.btn.danger {
+      background: rgba(239, 68, 68, 0.16);
+      border-color: rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+    }
+    .perm-banner {
+      display: none;
+      background: rgba(245, 158, 11, 0.16);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      color: #fde68a;
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 13px;
+      text-align: center;
+      cursor: pointer;
+    }
+    .hud-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 12px 14px;
+    }
+    .speed-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .speed-val {
+      font-size: clamp(38px, 8vw, 58px);
+      font-weight: 800;
+      line-height: 1.05;
+      font-variant-numeric: tabular-nums;
+      margin: 4px 0 2px;
+    }
+    .speed-sub {
+      font-size: 12px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .delta-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: rgba(148, 163, 184, 0.14);
+      color: var(--text);
+    }
+    .delta-fast { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+    .delta-slow { background: rgba(56, 189, 248, 0.2); color: #7dd3fc; }
+    .delta-match { background: rgba(34, 197, 94, 0.2); color: #86efac; }
+
+    .viewport-card {
+      position: relative;
+      background: #020408;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      aspect-ratio: 16 / 10;
+      min-height: 270px;
+      touch-action: none;
+      user-select: none;
+    }
+    video, canvas#overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    canvas#overlay { cursor: crosshair; }
+    .viewport-hint {
+      position: absolute;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(7, 11, 18, 0.78);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      color: #e2e8f0;
+      pointer-events: none;
+      white-space: nowrap;
+      max-width: 92%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .safety-note {
+      font-size: 11px;
+      color: var(--muted);
+      text-align: center;
+      line-height: 1.4;
+      padding: 2px 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="brand">
+        <span class="dot warn" id="gpsDot"></span>
+        <span>PaceRadar</span>
+        <span id="statusText" style="font-size:12px; color:var(--muted); font-weight:600;">Starting...</span>
+      </div>
+      <div class="controls-bar">
+        <button class="btn" id="btnUnit">Unit: MPH</button>
+        <button class="btn danger" id="btnClear" style="display:none;">Clear Lock</button>
+      </div>
+    </div>
+
+    <div class="perm-banner" id="permBanner">Tap here to grant Camera &amp; Location access</div>
+
+    <div class="hud-grid">
+      <div class="card">
+        <div class="speed-label">
+          <span>Your Speed (GPS)</span>
+          <span id="gpsAcc">--</span>
+        </div>
+        <div class="speed-val" id="egoVal">--</div>
+        <div class="speed-sub" id="egoSub">Acquiring GPS...</div>
+      </div>
+
+      <div class="card" style="border-color: rgba(56, 189, 248, 0.35);">
+        <div class="speed-label">
+          <span>Target Speed</span>
+          <span class="delta-badge" id="deltaBadge">Tap Vehicle</span>
+        </div>
+        <div class="speed-val" id="targetVal" style="color: var(--accent);">--</div>
+        <div class="speed-sub" id="targetSub">Tap once on any vehicle in frame</div>
+      </div>
+    </div>
+
+    <div class="viewport-card" id="viewport">
+      <video id="video" playsinline muted autoplay></video>
+      <canvas id="overlay"></canvas>
+      <div class="viewport-hint" id="hintText">Tap any vehicle once — size &amp; type auto-detect</div>
+    </div>
+
+    <div class="safety-note">
+      Mount phone securely or have a passenger tap a target. Optical speed estimation approximates relative pace from vehicle scale &amp; angle.
+    </div>
+  </div>
+
+<script>
+(() => {
+  const video = document.getElementById('video');
+  const overlay = document.getElementById('overlay');
+  const ctx = overlay.getContext('2d');
+  const procCanvas = document.createElement('canvas');
+  const procCtx = procCanvas.getContext('2d', { willReadFrequently: true });
+  const PROC_W = 320, PROC_H = 200;
+  procCanvas.width = PROC_W; procCanvas.height = PROC_H;
+
+  const $ = id => document.getElementById(id);
+
+  let unit = localStorage.getItem('pr_unit') || 'mph';
+  let camStream = null;
+  let gpsWatchId = null;
+  let wakeLock = null;
+  let fovDeg = 65;
+
+  let egoMps = null;
+  let egoSmoothMps = 0;
+  let lastGps = null;
+  let gpsAccM = null;
+  let tracker = null;
+
+  function convSpeed(mps) { return unit === 'mph' ? mps * 2.236936 : mps * 3.6; }
+  function unitLabel() { return unit === 'mph' ? 'MPH' : 'KM/H'; }
+
+  function updateUnitBtn() {
+    $('btnUnit').textContent = `Unit: ${unitLabel()}`;
+    localStorage.setItem('pr_unit', unit);
+  }
+  updateUnitBtn();
+
+  $('btnUnit').onclick = () => {
+    unit = unit === 'mph' ? 'kmh' : 'mph';
+    updateUnitBtn();
+  };
+
+  $('btnClear').onclick = () => {
+    tracker = null;
+    $('btnClear').style.display = 'none';
+  };
+
+  async function requestWakeLock() {
+    try {
+      if ('wakeLock' in navigator && !wakeLock) {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => { wakeLock = null; });
+      }
+    } catch (_) {}
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') requestWakeLock();
+  });
+  window.addEventListener('pointerdown', requestWakeLock, { passive: true });
+
+  function haversineM(lat1, lon1, lat2, lon2) {
+    const R = 6371000;
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLon = (lon2 - lon1) * Math.PI / 180;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function updateStatus() {
+    const camOk = Boolean(camStream);
+    const gpsOk = egoMps !== null;
+    if (camOk && gpsOk) {
+      $('gpsDot').className = 'dot live';
+      $('statusText').textContent = 'Live';
+      $('permBanner').style.display = 'none';
+    } else if (camOk) {
+      $('gpsDot').className = 'dot warn';
+      $('statusText').textContent = 'Camera On · GPS Wait';
+    } else if (gpsOk) {
+      $('gpsDot').className = 'dot warn';
+      $('statusText').textContent = 'GPS On · Cam Wait';
+    } else {
+      $('gpsDot').className = 'dot warn';
+      $('statusText').textContent = 'Starting...';
+    }
+  }
+
+  function startGPS() {
+    if (!('geolocation' in navigator) || gpsWatchId !== null) return;
+    gpsWatchId = navigator.geolocation.watchPosition(
+      pos => {
+        sessionStorage.setItem('perm_gps', 'granted');
+        const c = pos.coords;
+        gpsAccM = c.accuracy;
+        let spd = (typeof c.speed === 'number' && !Number.isNaN(c.speed) && c.speed >= 0) ? c.speed : null;
+        if (spd === null && lastGps) {
+          const dt = (pos.timestamp - lastGps.ts) / 1000;
+          if (dt > 0.4) spd = haversineM(lastGps.lat, lastGps.lon, c.latitude, c.longitude) / dt;
+        }
+        lastGps = { lat: c.latitude, lon: c.longitude, ts: pos.timestamp };
+        if (spd !== null) {
+          if (spd < 0.4) spd = 0;
+          egoMps = spd;
+          egoSmoothMps = egoSmoothMps === 0 ? spd : egoSmoothMps * 0.65 + spd * 0.35;
+        }
+        $('gpsAcc').textContent = unit === 'mph'
+          ? `±${Math.round(gpsAccM * 3.28084)} ft`
+          : `±${Math.round(gpsAccM)} m`;
+        updateStatus();
+      },
+      err => {
+        if (err.code === 1) {
+          sessionStorage.setItem('perm_gps', 'denied');
+          $('permBanner').style.display = 'block';
+        }
+        $('egoSub').textContent = `GPS: ${err.message}`;
+        updateStatus();
+      },
+      { enableHighAccuracy: true, maximumAge: 400, timeout: 10000 }
+    );
+  }
+
+  async function startCamera() {
+    if (camStream) return;
+    try {
+      camStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false
+      });
+      sessionStorage.setItem('perm_cam', 'granted');
+      video.srcObject = camStream;
+      await video.play();
+      updateStatus();
+    } catch (err) {
+      sessionStorage.setItem('perm_cam', 'prompt');
+      $('permBanner').style.display = 'block';
+      $('hintText').textContent = 'Tap banner above to enable Camera';
+      updateStatus();
+    }
+  }
+
+  $('permBanner').onclick = () => {
+    requestWakeLock();
+    startCamera();
+    if (gpsWatchId === null) startGPS();
+  };
+
+  function getFrameData() {
+    const img = procCtx.getImageData(0, 0, PROC_W, PROC_H).data;
+    const gray = new Float32Array(PROC_W * PROC_H);
+    for (let i = 0, j = 0; i < img.length; i += 4, j++) {
+      gray[j] = 0.299 * img[i] + 0.587 * img[i + 1] + 0.114 * img[i + 2];
+    }
+    return { img, gray };
+  }
+
+  // Single-tap auto vehicle boundary & class detection
+  function autoDetectVehicle(tapX, tapY, img, gray) {
+    const tx = Math.max(8, Math.min(PROC_W - 9, Math.round(tapX)));
+    const ty = Math.max(8, Math.min(PROC_H - 9, Math.round(tapY)));
+
+    // Average color in 5x5 seed around tap point
+    let sr = 0, sg = 0, sb = 0, cnt = 0;
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const idx = ((ty + dy) * PROC_W + (tx + dx)) * 4;
+        sr += img[idx]; sg += img[idx + 1]; sb += img[idx + 2]; cnt++;
+      }
+    }
+    sr /= cnt; sg /= cnt; sb /= cnt;
+
+    function colorDist(x, y) {
+      const idx = (y * PROC_W + x) * 4;
+      const dr = img[idx] - sr, dg = img[idx + 1] - sg, db = img[idx + 2] - sb;
+      return Math.sqrt(dr * dr + dg * dg + db * db);
+    }
+    function edgeMag(x, y) {
+      if (x <= 1 || x >= PROC_W - 2 || y <= 1 || y >= PROC_H - 2) return 255;
+      const gx = Math.abs(gray[y * PROC_W + (x + 1)] - gray[y * PROC_W + (x - 1)]);
+      const gy = Math.abs(gray[(y + 1) * PROC_W + x] - gray[(y - 1) * PROC_W + x]);
+      return gx + gy;
+    }
+
+    // Ray-cast left/right/up/down across multiple scanlines near tap to find vehicle extent
+    function scanExtent(dxStep, dyStep, maxSteps) {
+      let best = 10;
+      let consecutiveMiss = 0;
+      for (let s = 4; s <= maxSteps; s++) {
+        let matchCount = 0;
+        const spread = [-4, 0, 4];
+        for (const off of spread) {
+          const px = Math.max(1, Math.min(PROC_W - 2, tx + dxStep * s + (dyStep !== 0 ? off : 0)));
+          const py = Math.max(1, Math.min(PROC_H - 2, ty + dyStep * s + (dxStep !== 0 ? off : 0)));
+          const cd = colorDist(px, py);
+          const em = edgeMag(px, py);
+          if (cd < 62 || (cd < 92 && em < 45)) matchCount++;
+        }
+        if (matchCount >= 1) {
+          best = s;
+          consecutiveMiss = 0;
+        } else {
+          consecutiveMiss++;
+          if (consecutiveMiss >= 4) break;
+        }
+      }
+      return best;
+    }
+
+    const left = scanExtent(-1, 0, 75);
+    const right = scanExtent(1, 0, 75);
+    const up = scanExtent(0, -1, 55);
+    const down = scanExtent(0, 1, 55);
+
+    let bw = Math.max(22, Math.min(165, left + right));
+    let bh = Math.max(16, Math.min(125, up + down));
+    const cx = Math.max(bw / 2 + 2, Math.min(PROC_W - bw / 2 - 2, tx + (right - left) / 2));
+    const cy = Math.max(bh / 2 + 2, Math.min(PROC_H - bh / 2 - 2, ty + (down - up) / 2));
+
+    // Auto-classify vehicle from aspect ratio & vertical proportion
+    const ar = bw / Math.max(1, bh);
+    let vehType = 'Sedan';
+    let vehWidthM = 1.85;
+    if (ar < 0.85) {
+      vehType = 'Moto';
+      vehWidthM = 0.85;
+    } else if (ar < 1.15 && (bh > 40 || bw > 60)) {
+      vehType = 'Truck / Semi';
+      vehWidthM = 2.50;
+    } else if (ar < 1.32) {
+      vehType = 'SUV / Pickup';
+      vehWidthM = 2.05;
+    }
+
+    return { cx, cy, bw, bh, vehType, vehWidthM };
+  }
+
+  function samplePatch(gray, cx, cy, bw, bh, tw = 20, th = 14) {
+    const patch = new Float32Array(tw * th);
+    let sum = 0;
+    const x0 = cx - bw / 2, y0 = cy - bh / 2;
+    for (let py = 0; py < th; py++) {
+      const sy = Math.max(0, Math.min(PROC_H - 1, Math.round(y0 + (py + 0.5) * (bh / th))));
+      const row = sy * PROC_W;
+      for (let px = 0; px < tw; px++) {
+        const sx = Math.max(0, Math.min(PROC_W - 1, Math.round(x0 + (px + 0.5) * (bw / tw))));
+        const v = gray[row + sx];
+        patch[py * tw + px] = v;
+        sum += v;
+      }
+    }
+    const mean = sum / patch.length;
+    let norm = 0;
+    for (let i = 0; i < patch.length; i++) {
+      patch[i] -= mean;
+      norm += patch[i] * patch[i];
+    }
+    return { patch, norm: Math.sqrt(norm) || 1 };
+  }
+
+  function nccScore(gray, cx, cy, bw, bh, tplObj) {
+    const { patch: tpl, norm: tplNorm } = tplObj;
+    const cand = samplePatch(gray, cx, cy, bw, bh, 20, 14);
+    let dot = 0;
+    for (let i = 0; i < tpl.length; i++) dot += tpl[i] * cand.patch[i];
+    return dot / (tplNorm * cand.norm);
+  }
+
+  overlay.addEventListener('pointerup', e => {
+    if (!camStream || video.readyState < 2) {
+      startCamera();
+      return;
+    }
+    const r = overlay.getBoundingClientRect();
+    const px = ((e.clientX - r.left) / r.width) * PROC_W;
+    const py = ((e.clientY - r.top) / r.height) * PROC_H;
+
+    procCtx.drawImage(video, 0, 0, PROC_W, PROC_H);
+    const { img, gray } = getFrameData();
+    const det = autoDetectVehicle(px, py, img, gray);
+
+    tracker = {
+      cx: det.cx, cy: det.cy, bw: det.bw, bh: det.bh,
+      vehType: det.vehType, vehWidthM: det.vehWidthM,
+      tplObj: samplePatch(gray, det.cx, det.cy, det.bw, det.bh, 20, 14),
+      conf: 1,
+      samples: [],
+      deltaMps: 0,
+      distM: null,
+      ready: false
+    };
+    $('btnClear').style.display = 'inline-flex';
+    $('hintText').textContent = `Locked ${det.vehType} · tap another vehicle anytime to switch`;
+  });
+
+  function linearSlope(samples, key) {
+    if (samples.length < 6) return null;
+    const t0 = samples[0].t;
+    let sumT = 0, sumY = 0, sumTT = 0, sumTY = 0;
+    const n = samples.length;
+    for (let i = 0; i < n; i++) {
+      const t = samples[i].t - t0;
+      const y = samples[i][key];
+      sumT += t; sumY += y; sumTT += t * t; sumTY += t * y;
+    }
+    const denom = n * sumTT - sumT * sumT;
+    if (Math.abs(denom) < 1e-6) return null;
+    return (n * sumTY - sumT * sumY) / denom;
+  }
+
+  function stepTracker(nowSec) {
+    if (!tracker || !camStream || video.readyState < 2) return;
+    const fPx = (PROC_W / 2) / Math.tan((fovDeg * Math.PI / 180) / 2);
+
+    procCtx.drawImage(video, 0, 0, PROC_W, PROC_H);
+    const { gray } = getFrameData();
+
+    let bestScore = -1, bestX = tracker.cx, bestY = tracker.cy;
+    const rad = 16;
+    for (let dy = -rad; dy <= rad; dy += 2) {
+      for (let dx = -rad; dx <= rad; dx += 2) {
+        const cx = tracker.cx + dx, cy = tracker.cy + dy;
+        if (cx < 10 || cx > PROC_W - 10 || cy < 10 || cy > PROC_H - 10) continue;
+        const s = nccScore(gray, cx, cy, tracker.bw, tracker.bh, tracker.tplObj);
+        if (s > bestScore) { bestScore = s; bestX = cx; bestY = cy; }
+      }
+    }
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const cx = bestX + dx, cy = bestY + dy;
+        const s = nccScore(gray, cx, cy, tracker.bw, tracker.bh, tracker.tplObj);
+        if (s > bestScore) { bestScore = s; bestX = cx; bestY = cy; }
+      }
+    }
+
+    let bestScale = 1.0, scaleScore = bestScore;
+    for (const sc of [0.975, 0.99, 1.01, 1.025]) {
+      const s = nccScore(gray, bestX, bestY, tracker.bw * sc, tracker.bh * sc, tracker.tplObj);
+      if (s > scaleScore) { scaleScore = s; bestScale = sc; }
+    }
+
+    tracker.conf = scaleScore;
+    if (scaleScore > 0.45) {
+      tracker.cx = tracker.cx * 0.35 + bestX * 0.65;
+      tracker.cy = tracker.cy * 0.35 + bestY * 0.65;
+      const newBw = Math.max(14, Math.min(PROC_W * 0.75, tracker.bw * bestScale));
+      const newBh = Math.max(10, Math.min(PROC_H * 0.75, tracker.bh * bestScale));
+      tracker.bw = tracker.bw * 0.75 + newBw * 0.25;
+      tracker.bh = tracker.bh * 0.75 + newBh * 0.25;
+
+      if (scaleScore > 0.72) {
+        const fresh = samplePatch(gray, tracker.cx, tracker.cy, tracker.bw, tracker.bh);
+        const alpha = 0.08;
+        let norm = 0;
+        for (let i = 0; i < fresh.patch.length; i++) {
+          tracker.tplObj.patch[i] = tracker.tplObj.patch[i] * (1 - alpha) + fresh.patch[i] * alpha;
+          norm += tracker.tplObj.patch[i] * tracker.tplObj.patch[i];
+        }
+        tracker.tplObj.norm = Math.sqrt(norm) || 1;
+      }
+
+      const distM = (fPx * tracker.vehWidthM) / Math.max(8, tracker.bw);
+      tracker.distM = distM;
+      const theta = Math.atan((tracker.cx - PROC_W / 2) / fPx);
+      let xAlong = distM * Math.cos(theta);
+      if (Math.abs(theta) > 0.16) {
+        const laneX = 3.7 / Math.tan(Math.abs(theta));
+        xAlong = xAlong * 0.5 + Math.min(120, laneX) * 0.5;
+      }
+
+      tracker.samples.push({ t: nowSec, x: xAlong });
+      while (tracker.samples.length && nowSec - tracker.samples[0].t > 1.5) {
+        tracker.samples.shift();
+      }
+      const slope = linearSlope(tracker.samples, 'x');
+      if (slope !== null) {
+        const clamped = Math.max(-35, Math.min(35, slope));
+        tracker.deltaMps = tracker.deltaMps * 0.78 + clamped * 0.22;
+        tracker.ready = true;
+      }
+    }
+  }
+
+  function render() {
+    const w = overlay.clientWidth, h = overlay.clientHeight;
+    if (overlay.width !== w || overlay.height !== h) {
+      overlay.width = w; overlay.height = h;
+    }
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(w / 2 - 14, h / 2); ctx.lineTo(w / 2 + 14, h / 2);
+    ctx.moveTo(w / 2, h / 2 - 14); ctx.lineTo(w / 2, h / 2 + 14);
+    ctx.stroke();
+
+    if (egoMps !== null) {
+      const egoDisp = convSpeed(egoSmoothMps);
+      $('egoVal').textContent = Math.round(egoDisp);
+      const otherUnit = unit === 'mph'
+        ? `${Math.round(egoSmoothMps * 3.6)} km/h`
+        : `${Math.round(egoSmoothMps * 2.236936)} mph`;
+      $('egoSub').textContent = `${unitLabel()} · ${otherUnit}`;
+    }
+
+    let targetMps = null;
+    if (tracker && tracker.ready && egoMps !== null) {
+      const deltaMps = tracker.deltaMps;
+      targetMps = Math.max(0, egoSmoothMps + deltaMps);
+      const tDisp = convSpeed(targetMps);
+      const dDisp = convSpeed(deltaMps);
+      const distStr = tracker.distM
+        ? (unit === 'mph' ? `${Math.round(tracker.distM * 3.28084)} ft` : `${Math.round(tracker.distM)} m`)
+        : '--';
+
+      $('targetVal').textContent = Math.round(tDisp);
+      $('targetSub').textContent = `${tracker.vehType} · Lock ${Math.round(tracker.conf * 100)}% · ~${distStr}`;
+
+      const b = $('deltaBadge');
+      if (Math.abs(dDisp) < 1) {
+        b.className = 'delta-badge delta-match';
+        b.textContent = 'Matching Pace';
+      } else if (dDisp > 0) {
+        b.className = 'delta-badge delta-fast';
+        b.textContent = `+${dDisp.toFixed(1)} ${unitLabel()}`;
+      } else {
+        b.className = 'delta-badge delta-slow';
+        b.textContent = `${dDisp.toFixed(1)} ${unitLabel()}`;
+      }
+    } else {
+      $('targetVal').textContent = '--';
+      $('deltaBadge').className = 'delta-badge';
+      $('deltaBadge').textContent = tracker ? 'Calibrating...' : 'Tap Vehicle';
+      $('targetSub').textContent = tracker
+        ? `${tracker.vehType} detected — locking speed...`
+        : 'Tap once on any vehicle in frame';
+    }
+
+    if (tracker) {
+      const bx = ((tracker.cx - tracker.bw / 2) / PROC_W) * w;
+      const by = ((tracker.cy - tracker.bh / 2) / PROC_H) * h;
+      const bw = (tracker.bw / PROC_W) * w;
+      const bh = (tracker.bh / PROC_H) * h;
+      const good = tracker.conf > 0.55;
+      ctx.strokeStyle = good ? '#22c55e' : '#f59e0b';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(bx, by, bw, bh);
+
+      const tag = targetMps !== null
+        ? `${tracker.vehType} · ${Math.round(convSpeed(targetMps))} ${unitLabel()}`
+        : `${tracker.vehType} · LOCKING`;
+      ctx.font = '700 13px -apple-system, sans-serif';
+      const tw = ctx.measureText(tag).width + 14;
+      const tx = Math.max(4, Math.min(w - tw - 4, bx));
+      const ty = Math.max(24, by - 6);
+      ctx.fillStyle = good ? 'rgba(22, 163, 74, 0.9)' : 'rgba(217, 119, 6, 0.9)';
+      ctx.fillRect(tx, ty - 20, tw, 22);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(tag, tx + 7, ty - 5);
+    }
+  }
+
+  let lastProcMs = 0;
+  function loop(nowMs) {
+    if (nowMs - lastProcMs >= 50) {
+      lastProcMs = nowMs;
+      stepTracker(nowMs / 1000);
+      render();
+    }
+    requestAnimationFrame(loop);
+  }
+
+  requestWakeLock();
+  startGPS();
+  startCamera();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
